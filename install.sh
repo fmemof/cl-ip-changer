@@ -51,15 +51,7 @@ PY
 fi
 exec 3<&-
 
-# Python virtual environments avoid modifying Ubuntu's system Python packages.
-python3 -m venv "$APP_DIR/venv" || {
-  echo "Could not create a Python virtual environment."
-  echo "Check that the python3-venv package is installed, then rerun this installer."
-  exit 1
-}
-"$APP_DIR/venv/bin/python" -m pip install --upgrade pip
-"$APP_DIR/venv/bin/pip" install "Flask==3.1.1" "gunicorn==23.0.0"
-
+# The application uses Python's standard library only: no pip, venv or third-party packages.
 command -v ss >/dev/null 2>&1 || { echo "Missing ss command (provided by iproute2)."; exit 1; }
 PORT=""
 for p in $(seq "$DEFAULT_PORT" 18865); do
@@ -99,8 +91,8 @@ with open(path,"w") as f: json.dump(cfg,f,indent=2)
 print("Cloudflare access verified; all three A records found.")
 PY
 
-curl -fsSL "$RAW/app.py" -o "$APP_DIR/app.py"
-"$APP_DIR/venv/bin/python" -m py_compile "$APP_DIR/app.py"
+curl -fsSL "$RAW/app_stdlib.py" -o "$APP_DIR/app.py"
+python3 -m py_compile "$APP_DIR/app.py"
 
 if ! id "$SERVICE_USER" >/dev/null 2>&1; then
   useradd --system --home-dir "$APP_DIR" --shell /usr/sbin/nologin "$SERVICE_USER"
@@ -128,7 +120,7 @@ User=$SERVICE_USER
 Group=$SERVICE_USER
 WorkingDirectory=$APP_DIR
 Environment=PYTHONUNBUFFERED=1
-ExecStart=$APP_DIR/venv/bin/gunicorn --workers 2 --bind 0.0.0.0:$PORT --certfile $DATA_DIR/cert.pem --keyfile $DATA_DIR/key.pem app:app
+ExecStart=/usr/bin/python3 $APP_DIR/app.py
 Restart=always
 RestartSec=3
 NoNewPrivileges=true
