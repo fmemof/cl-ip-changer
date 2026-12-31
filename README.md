@@ -1,4 +1,4 @@
-# Cloudflare DNS Manager (native systemd install)
+# Cloudflare DNS Manager (standard-library install)
 
 A small HTTPS web panel for updating the A-record IP of:
 - `w.alborzmalas.com` (Proxy ON)
@@ -9,14 +9,14 @@ All three records are updated to one IP. Proxy state is explicitly set to the co
 
 ## Install
 
-On Ubuntu with Python 3, `python3-venv`, curl, OpenSSL and systemd:
+On Ubuntu with Python 3, curl, OpenSSL and systemd:
 
 ```bash
-curl -fsSL "https://raw.githubusercontent.com/fmemof/cl-ip-changer/main/install.sh?nocache=$(date +%s)" -o /root/cf-dns-manager-install.sh
+curl -fL "https://raw.githubusercontent.com/fmemof/cl-ip-changer/main/install.sh?nocache=$(date +%s)" -o /root/cf-dns-manager-install.sh
 bash -n /root/cf-dns-manager-install.sh && bash /root/cf-dns-manager-install.sh
 ```
 
-The installer does not require Docker or Docker Compose. It creates an isolated Python virtual environment in `/opt/cf-dns-manager/venv`, installs the app dependencies there, and runs Gunicorn as a dedicated unprivileged system user under systemd.
+No Docker, pip, venv, Flask, Gunicorn, or third-party Python packages are needed. The web server and Cloudflare API client use only Python's standard library. The service runs as a dedicated unprivileged system user under systemd.
 
 The Cloudflare token, password hash, configuration and self-signed TLS certificate are stored in `/etc/cf-dns-manager`. Existing token and password are reused on subsequent runs.
 
