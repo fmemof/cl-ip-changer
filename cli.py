@@ -58,14 +58,14 @@ def main():
             try:
                 return request(method, path, token, payload)
             except AuthenticationError:
-                print("\\nتوکن ذخیره‌شده Cloudflare معتبر نیست یا منقضی شده.")
+                print("\nتوکن ذخیره‌شده Cloudflare معتبر نیست یا منقضی شده.")
                 new_token = getpass.getpass("توکن جدید Cloudflare را وارد کن: ").strip()
                 if not new_token:
                     raise RuntimeError("توکن جدید وارد نشد؛ هیچ تغییری انجام نشد.")
                 token = new_token
                 fd = os.open(TOKEN_FILE, os.O_WRONLY | os.O_TRUNC)
                 try:
-                    os.write(fd, (token + "\\n").encode())
+                    os.write(fd, (token + "\n").encode())
                 finally:
                     os.close(fd)
                 os.chmod(TOKEN_FILE, 0o600)
@@ -86,7 +86,7 @@ def main():
         print("\nوضعیت فعلی رکوردها:")
         for record in records:
             current = api_request("GET", "/zones/{}/dns_records/{}".format(
-                record["zone_id"], record["record_id"]), token)
+                record["zone_id"], record["record_id"]))
             current_records.append((record, current))
             proxy = "Proxy روشن" if record.get("proxied") else "DNS Only"
             print("  {:30} {:16} [{}]".format(
@@ -127,7 +127,7 @@ def main():
                 payload["tags"] = current["tags"]
             try:
                 api_request("PUT", "/zones/{}/dns_records/{}".format(
-                    record["zone_id"], record["record_id"]), token, payload)
+                    record["zone_id"], record["record_id"]), payload)
                 print("  [موفق]  {} -> {}".format(record["name"], target_ip))
             except Exception as exc:
                 failed += 1
