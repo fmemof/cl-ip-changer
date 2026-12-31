@@ -1,0 +1,19 @@
+services:
+  cf-dns-manager:
+    build: .
+    image: cf-dns-manager:latest
+    container_name: cf-dns-manager
+    restart: unless-stopped
+    environment:
+      PORT: "${PORT:-18765}"
+    ports:
+      - "0.0.0.0:${PORT:-18765}:${PORT:-18765}/tcp"
+    volumes:
+      - /etc/cf-dns-manager:/etc/cf-dns-manager:ro
+    read_only: true
+    tmpfs:
+      - /tmp:size=16m,noexec,nosuid
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
