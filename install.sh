@@ -19,14 +19,8 @@ else
   (umask 077; printf '%s\n' "$CF_TOKEN" > "$DATA_DIR/token")
   echo "Token saved securely."
 fi
-if python3 - "$DATA_DIR/config.json" <<'PY'
-import json,sys
-try:
- c=json.load(open(sys.argv[1])); ok=all(c.get(k) for k in ("password_salt","password_hash","secret_key"))
-except Exception: ok=False
-sys.exit(0 if ok else 1)
-PY
-then
+PASSWORD_CONFIGURED="$(python3 -c 'import json,sys; p=sys.argv[1]; c=json.load(open(p)) if __import__("os").path.exists(p) else {}; print("yes" if all(c.get(k) for k in ("password_salt","password_hash","secret_key")) else "no")' "$DATA_DIR/config.json" 2>/dev/null || echo no)"
+if [[ "$PASSWORD_CONFIGURED" == "yes" ]]; then
   echo "Panel password already configured; keeping it."
 else
   read -r -s -p "Choose panel password (at least 12 characters): " PANEL_PASSWORD <&3; printf '\n'
