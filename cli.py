@@ -44,25 +44,42 @@ def main():
         records = config["records"]
         if len(records) != 3:
             raise RuntimeError("تنظیمات باید دقیقاً شامل سه رکورد باشد.")
-        target_ip = public_ip()
-        print("\nCloudflare DNS - به‌روزرسانی رکوردها")
-        print("=" * 54)
-        print("IP عمومی این سرور:", target_ip)
-        print("\nرکوردهایی که قرار است به این IP تغییر کنند:")
+
+        server_ip = public_ip()
+        print("\nمدیریت DNS کلادفلر")
+        print("=" * 56)
+        print("IP عمومی این سرور:", server_ip)
+
         current_records = []
+        print("\nوضعیت فعلی رکوردها:")
         for record in records:
             current = request("GET", "/zones/{}/dns_records/{}".format(
                 record["zone_id"], record["record_id"]), token)
             current_records.append((record, current))
             proxy = "Proxy روشن" if record.get("proxied") else "DNS Only"
-            print("  {:30} {:16} -> {}  [{}]".format(
-                record["name"], current.get("content", "?"), target_ip, proxy))
-        print("\nدر صورت تأیید، هر سه رکورد به IP بالا تغییر می‌کنند.")
-        answer = input("ادامه بدهم؟ [y/N]: ").strip().lower()
-        if answer not in ("y", "yes", "بله"):
-            print("لغو شد؛ هیچ تغییری در DNS انجام نشد.")
-            return 0
-        print("\nنتیجه:")
+            print("  {:30} {:16} [{}]".format(
+                record["name"], current.get("content", "?"), proxy))
+
+        answer = input("\nهر سه رکورد به IP همین سرور تغییر کنند؟ [y/N]: ").strip().lower()
+        if answer in ("y", "yes", "بله"):
+            target_ip = server_ip
+        else:
+            entered = input("IP جدید موردنظر را وارد کن (برای لغو، خالی بگذار): ").strip()
+            if not entered:
+                print("لغو شد؛ هیچ تغییری در DNS انجام نشد.")
+                return 0
+            try:
+                target_ip = str(ipaddress.ip_address(entered))
+            except ValueError:
+                print("IP واردشده معتبر نیست؛ هیچ تغییری انجام نشد.")
+                return 1
+            print("\nIP انتخاب‌شده برای هر سه رکورد:", target_ip)
+            confirm = input("با این IP هر سه رکورد به‌روزرسانی شوند؟ [y/N]: ").strip().lower()
+            if confirm not in ("y", "yes", "بله"):
+                print("لغو شد؛ هیچ تغییری در DNS انجام نشد.")
+                return 0
+
+        print("\nدر حال به‌روزرسانی رکوردها به", target_ip)
         failed = 0
         for record, current in current_records:
             payload = {
