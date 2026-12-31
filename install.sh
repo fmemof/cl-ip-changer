@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
 
+echo "Cloudflare DNS Manager installer: standard-library build (2026-12-31)"
+
 APP_DIR="/opt/cf-dns-manager"
 DATA_DIR="/etc/cf-dns-manager"
 SERVICE="cf-dns-manager"
@@ -51,7 +53,7 @@ PY
 fi
 exec 3<&-
 
-# The application uses Python's standard library only: no pip, venv or third-party packages.
+# Python standard library only: deliberately no venv, ensurepip, pip, Flask or Gunicorn.
 command -v ss >/dev/null 2>&1 || { echo "Missing ss command (provided by iproute2)."; exit 1; }
 PORT=""
 for p in $(seq "$DEFAULT_PORT" 18865); do
