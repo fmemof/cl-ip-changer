@@ -73,14 +73,14 @@ fi
 rm -f "/etc/systemd/system/$SERVICE.service" "$APP_DIR/app.py" "$DATA_DIR/key.pem" "$DATA_DIR/cert.pem"
 systemctl daemon-reload
 
-cat > /usr/local/bin/cf-dns-manager <<'EOF'
+cat > /usr/local/bin/dns <<'EOF'
 #!/usr/bin/env bash
 exec /usr/bin/python3 /opt/cf-dns-manager/cli.py "$@"
 EOF
-chmod 0755 /usr/local/bin/cf-dns-manager
+chmod 0755 /usr/local/bin/dns
 
 echo
 echo "Installation completed."
-echo "Run the terminal updater with: cf-dns-manager"
-echo "It will detect this server's public IP, show all three records, and ask before changing anything."
+echo "Run the terminal updater with: dns"
+echo "It detects this server IP; if you decline it, you can enter another IP. It asks for confirmation before applying changes."
 echo "No web panel, open port, Docker, pip, or Python packages are used."
