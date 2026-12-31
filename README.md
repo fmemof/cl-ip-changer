@@ -1,21 +1,24 @@
-# Cloudflare DNS Manager (Docker)
+# Cloudflare DNS Manager (native systemd install)
 
 A small HTTPS web panel for updating the A-record IP of:
 - `w.alborzmalas.com` (Proxy ON)
 - `mehrdad.iranmalas.com` (DNS Only)
 - `mehrdad.alborzmalas.com` (DNS Only)
 
-All three records are updated to one IP. Proxy state is explicitly preserved to the configured value.
+All three records are updated to one IP. Proxy state is explicitly set to the configured value.
 
 ## Install
 
-On a supported Ubuntu/Debian server with Docker Engine and the Docker Compose plugin installed:
+On Ubuntu with Python 3, `python3-venv`, curl, OpenSSL and systemd:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/fmemof/cl-ip-changer/main/install.sh | sudo bash
+curl -fsSL "https://raw.githubusercontent.com/fmemof/cl-ip-changer/main/install.sh?nocache=$(date +%s)" -o /root/cf-dns-manager-install.sh
+bash -n /root/cf-dns-manager-install.sh && bash /root/cf-dns-manager-install.sh
 ```
 
-The installer builds the image locally; it does not download an application image from a registry. It stores the Cloudflare token, password hash, configuration and self-signed TLS certificate in `/etc/cf-dns-manager`.
+The installer does not require Docker or Docker Compose. It creates an isolated Python virtual environment in `/opt/cf-dns-manager/venv`, installs the app dependencies there, and runs Gunicorn as a dedicated unprivileged system user under systemd.
+
+The Cloudflare token, password hash, configuration and self-signed TLS certificate are stored in `/etc/cf-dns-manager`. Existing token and password are reused on subsequent runs.
 
 Required Cloudflare token permissions:
 - Zone:Read
@@ -28,15 +31,15 @@ The browser will warn about the self-signed certificate. Prefer an SSH tunnel fo
 ssh -L 18765:127.0.0.1:18765 USER@SERVER_IP
 ```
 
-Then open `https://127.0.0.1:18765/`.
+Then open `https://127.0.0.1:18765/` (use the actual port printed by the installer if it differs).
 
 ## Operations
 
 ```bash
-cd /opt/cf-dns-manager
-docker compose ps
-docker compose logs -f
-docker compose restart
+systemctl status cf-dns-manager
+journalctl -u cf-dns-manager -f
+systemctl restart cf-dns-manager
+systemctl stop cf-dns-manager
 ```
 
-Configuration and secrets are outside the container and survive rebuilds/restarts.
+Application files are in `/opt/cf-dns-manager`; secrets and configuration are in `/etc/cf-dns-manager`.
