@@ -21,6 +21,13 @@ read -r -s -p "Panel password (minimum 12 characters): " PANEL_PASSWORD; echo
 read -r -s -p "Repeat panel password: " PANEL_PASSWORD2; echo
 [[ "$PANEL_PASSWORD" == "$PANEL_PASSWORD2" && ${#PANEL_PASSWORD} -ge 12 ]] || { echo "Passwords must match and be at least 12 characters."; exit 1; }
 
+for bin in python3 openssl; do
+  if ! command -v "$bin" >/dev/null 2>&1; then
+    echo "Missing prerequisite: $bin. Install it first, then rerun this script."
+    exit 1
+  fi
+done
+
 if ! command -v docker >/dev/null 2>&1; then
   echo "Docker Engine is not installed."
   echo "Install Docker first using the official instructions: https://docs.docker.com/engine/install/ubuntu/"
