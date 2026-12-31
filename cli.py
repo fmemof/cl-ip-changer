@@ -1,9 +1,13 @@
 #!/usr/bin/env python3
 """Interactive terminal Cloudflare DNS updater; Python standard library only."""
-import json, ipaddress, urllib.request, urllib.error, urllib.parse, sys
+import json, ipaddress, urllib.request, urllib.error, urllib.parse, sys, getpass, os
 
 DATA = "/etc/cf-dns-manager"
 API = "https://api.cloudflare.com/client/v4"
+TOKEN_FILE = DATA + "/token"
+
+class AuthenticationError(RuntimeError):
+    pass
 
 def request(method, path, token, payload=None):
     body = None if payload is None else json.dumps(payload).encode()
@@ -17,12 +21,21 @@ def request(method, path, token, payload=None):
     except urllib.error.HTTPError as exc:
         try:
             detail = json.loads(exc.read().decode())
-            message = "; ".join(x.get("message", "") for x in detail.get("errors", []))
+            errors = detail.get("errors", [])
+            message = "; ".join(x.get("message", "") for x in errors)
+            if exc.code == 401 or any(x.get("code") in (10000, 9109) for x in errors):
+                raise AuthenticationError(message or "Cloudflare token is invalid or expired") from exc
+        except AuthenticationError:
+            raise
         except Exception:
             message = str(exc)
         raise RuntimeError(message or ("HTTP " + str(exc.code)))
     if not result.get("success"):
-        raise RuntimeError("; ".join(x.get("message", "Cloudflare API error") for x in result.get("errors", [])))
+        errors = result.get("errors", [])
+        message = "; ".join(x.get("message", "Cloudflare API error") for x in errors)
+        if any(x.get("code") in (10000, 9109) for x in errors):
+            raise AuthenticationError(message or "Cloudflare token is invalid or expired")
+        raise RuntimeError(message)
     return result.get("result")
 
 def public_ip():
@@ -37,8 +50,27 @@ def public_ip():
 
 def main():
     try:
-        with open(DATA + "/token", encoding="utf-8") as f:
+        with open(TOKEN_FILE, encoding="utf-8") as f:
             token = f.read().strip()
+
+        def api_request(method, path, payload=None):
+            nonlocal token
+            try:
+                return request(method, path, token, payload)
+            except AuthenticationError:
+                print("\\nتوکن ذخیره‌شده Cloudflare معتبر نیست یا منقضی شده.")
+                new_token = getpass.getpass("توکن جدید Cloudflare را وارد کن: ").strip()
+                if not new_token:
+                    raise RuntimeError("توکن جدید وارد نشد؛ هیچ تغییری انجام نشد.")
+                token = new_token
+                fd = os.open(TOKEN_FILE, os.O_WRONLY | os.O_TRUNC)
+                try:
+                    os.write(fd, (token + "\\n").encode())
+                finally:
+                    os.close(fd)
+                os.chmod(TOKEN_FILE, 0o600)
+                print("توکن جدید ذخیره شد؛ در حال بررسی مجدد...")
+                return request(method, path, token, payload)
         with open(DATA + "/config.json", encoding="utf-8") as f:
             config = json.load(f)
         records = config["records"]
@@ -53,7 +85,7 @@ def main():
         current_records = []
         print("\nوضعیت فعلی رکوردها:")
         for record in records:
-            current = request("GET", "/zones/{}/dns_records/{}".format(
+            current = api_request("GET", "/zones/{}/dns_records/{}".format(
                 record["zone_id"], record["record_id"]), token)
             current_records.append((record, current))
             proxy = "Proxy روشن" if record.get("proxied") else "DNS Only"
@@ -94,7 +126,7 @@ def main():
             if "tags" in current:
                 payload["tags"] = current["tags"]
             try:
-                request("PUT", "/zones/{}/dns_records/{}".format(
+                api_request("PUT", "/zones/{}/dns_records/{}".format(
                     record["zone_id"], record["record_id"]), token, payload)
                 print("  [موفق]  {} -> {}".format(record["name"], target_ip))
             except Exception as exc:
