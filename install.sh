@@ -1,16 +1,23 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
+
 APP_DIR="/opt/cf-dns-manager"
 DATA_DIR="/etc/cf-dns-manager"
+SERVICE="cf-dns-manager"
+SERVICE_USER="cf-dns-manager"
 RAW="https://raw.githubusercontent.com/fmemof/cl-ip-changer/main"
 DEFAULT_PORT=18765
-if [[ $EUID -ne 0 ]]; then echo "Run as root: sudo bash install.sh"; exit 1; fi
-for bin in curl python3 openssl; do command -v "$bin" >/dev/null 2>&1 || { echo "Missing required command: $bin"; exit 1; }; done
+
+if [[ $EUID -ne 0 ]]; then echo "Run as root: bash install.sh"; exit 1; fi
+for bin in curl python3 openssl systemctl; do
+  command -v "$bin" >/dev/null 2>&1 || { echo "Missing required command: $bin"; exit 1; }
+done
 [[ -r /dev/tty ]] || { echo "Run from an interactive terminal."; exit 1; }
-install -d -m 0750 "$DATA_DIR"
+
+install -d -m 0750 "$DATA_DIR" "$APP_DIR"
 exec 3</dev/tty
+
 if [[ -s "$DATA_DIR/token" ]]; then
-  CF_TOKEN="$(cat "$DATA_DIR/token")"
   echo "Using the Cloudflare token already saved on this server."
 else
   echo "Required token permissions: Zone:Read + DNS:Edit, limited to alborzmalas.com and iranmalas.com."
@@ -19,7 +26,8 @@ else
   (umask 077; printf '%s\n' "$CF_TOKEN" > "$DATA_DIR/token")
   echo "Token saved securely."
 fi
-PASSWORD_CONFIGURED="$(python3 -c 'import json,sys; p=sys.argv[1]; c=json.load(open(p)) if __import__("os").path.exists(p) else {}; print("yes" if all(c.get(k) for k in ("password_salt","password_hash","secret_key")) else "no")' "$DATA_DIR/config.json" 2>/dev/null || echo no)"
+
+PASSWORD_CONFIGURED="$(python3 -c 'import json,os,sys; p=sys.argv[1]; c=json.load(open(p)) if os.path.exists(p) else {}; print("yes" if all(c.get(k) for k in ("password_salt","password_hash","secret_key")) else "no")' "$DATA_DIR/config.json" 2>/dev/null || echo no)"
 if [[ "$PASSWORD_CONFIGURED" == "yes" ]]; then
   echo "Panel password already configured; keeping it."
 else
@@ -42,20 +50,24 @@ PY
   echo "Panel password hash saved."
 fi
 exec 3<&-
-if ! command -v docker >/dev/null 2>&1 || ! docker compose version >/dev/null 2>&1; then
-  echo "Docker Engine and Docker Compose plugin are required."
-  echo "Install from https://docs.docker.com/engine/install/ubuntu/ then rerun."
-  echo "Your saved token and password will be reused."
+
+# Python virtual environments avoid modifying Ubuntu's system Python packages.
+python3 -m venv "$APP_DIR/venv" || {
+  echo "Could not create a Python virtual environment."
+  echo "Check that the python3-venv package is installed, then rerun this installer."
   exit 1
-fi
-docker info >/dev/null 2>&1 || { echo "Docker daemon is not running. Start it and rerun."; exit 1; }
-command -v ss >/dev/null 2>&1 || { echo "Missing ss command (install iproute2)."; exit 1; }
+}
+"$APP_DIR/venv/bin/python" -m pip install --upgrade pip
+"$APP_DIR/venv/bin/pip" install "Flask==3.1.1" "gunicorn==23.0.0"
+
+command -v ss >/dev/null 2>&1 || { echo "Missing ss command (provided by iproute2)."; exit 1; }
 PORT=""
 for p in $(seq "$DEFAULT_PORT" 18865); do
   if ! ss -H -ltn "sport = :$p" 2>/dev/null | grep -q .; then PORT="$p"; break; fi
 done
 [[ -n "$PORT" ]] || { echo "No free TCP port in 18765-18865."; exit 1; }
 export PORT
+
 python3 - <<'PY'
 import os,json,sys,urllib.request,urllib.parse
 token=open("/etc/cf-dns-manager/token").read().strip()
@@ -86,29 +98,68 @@ cfg.update({"port":int(os.environ["PORT"]),"records":records})
 with open(path,"w") as f: json.dump(cfg,f,indent=2)
 print("Cloudflare access verified; all three A records found.")
 PY
-install -d -m 0750 "$APP_DIR"
-chown root:10001 "$DATA_DIR"
-chown root:10001 "$DATA_DIR/config.json" "$DATA_DIR/token"
-chmod 0750 "$DATA_DIR"; chmod 0640 "$DATA_DIR/config.json" "$DATA_DIR/token"
+
+curl -fsSL "$RAW/app.py" -o "$APP_DIR/app.py"
+"$APP_DIR/venv/bin/python" -m py_compile "$APP_DIR/app.py"
+
+if ! id "$SERVICE_USER" >/dev/null 2>&1; then
+  useradd --system --home-dir "$APP_DIR" --shell /usr/sbin/nologin "$SERVICE_USER"
+fi
 if [[ ! -f "$DATA_DIR/key.pem" || ! -f "$DATA_DIR/cert.pem" ]]; then
   openssl req -x509 -nodes -newkey rsa:3072 -days 825 -keyout "$DATA_DIR/key.pem" -out "$DATA_DIR/cert.pem" -subj "/CN=Cloudflare-DNS-Manager" >/dev/null 2>&1
 fi
-chown root:10001 "$DATA_DIR/key.pem" "$DATA_DIR/cert.pem"
-chmod 0640 "$DATA_DIR/key.pem"; chmod 0644 "$DATA_DIR/cert.pem"
-for f in Dockerfile docker-compose.yml app.py; do curl -fsSL "$RAW/$f" -o "$APP_DIR/$f"; done
-cat > "$APP_DIR/.env" <<EOF
-PORT=$PORT
+
+chown -R root:root "$APP_DIR"
+chmod 0755 "$APP_DIR"
+chown -R "$SERVICE_USER:$SERVICE_USER" "$DATA_DIR"
+chmod 0750 "$DATA_DIR"
+chmod 0640 "$DATA_DIR/config.json" "$DATA_DIR/token" "$DATA_DIR/key.pem"
+chmod 0644 "$DATA_DIR/cert.pem"
+
+cat > "/etc/systemd/system/$SERVICE.service" <<EOF
+[Unit]
+Description=Cloudflare DNS Manager web panel
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=$SERVICE_USER
+Group=$SERVICE_USER
+WorkingDirectory=$APP_DIR
+Environment=PYTHONUNBUFFERED=1
+ExecStart=$APP_DIR/venv/bin/gunicorn --workers 2 --bind 0.0.0.0:$PORT --certfile $DATA_DIR/cert.pem --keyfile $DATA_DIR/key.pem app:app
+Restart=always
+RestartSec=3
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadOnlyPaths=$DATA_DIR
+ReadWritePaths=$APP_DIR
+
+[Install]
+WantedBy=multi-user.target
 EOF
-chmod 0600 "$APP_DIR/.env"
-cd "$APP_DIR"
-docker compose build --pull
-docker compose up -d
-if command -v ufw >/dev/null 2>&1 && ufw status 2>/dev/null | grep -q "Status: active"; then ufw allow "$PORT/tcp" comment "Cloudflare DNS Manager"; fi
+
+systemctl daemon-reload
+systemctl enable --now "$SERVICE"
+sleep 2
+if ! systemctl is-active --quiet "$SERVICE"; then
+  echo "Service failed to start. Recent logs:"
+  journalctl -u "$SERVICE" -n 40 --no-pager
+  exit 1
+fi
+
+if command -v ufw >/dev/null 2>&1 && ufw status 2>/dev/null | grep -q "Status: active"; then
+  ufw allow "$PORT/tcp" comment "Cloudflare DNS Manager"
+fi
 SERVER_IP="$(curl -4fsS --max-time 8 https://api.ipify.org 2>/dev/null || true)"
 echo
-echo "Installation completed."
+echo "Installation completed successfully."
 echo "Panel URL: https://${SERVER_IP:-SERVER-IP}:$PORT/"
 echo "Self-signed certificate warning in browser is expected."
 echo "Private access: ssh -L $PORT:127.0.0.1:$PORT USER@SERVER_IP"
-echo "Logs: cd $APP_DIR && docker compose logs -f"
-echo "Credentials are saved in $DATA_DIR."
+echo "Service status: systemctl status $SERVICE"
+echo "Logs: journalctl -u $SERVICE -f"
+echo "Credentials remain in $DATA_DIR."
