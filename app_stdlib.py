@@ -77,6 +77,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def token_for(self,sid): return hmac.new(SECRET,sid.encode(),hashlib.sha256).hexdigest()
     def do_GET(self):
         path=self.path.split("?",1)[0]
+        query=parse_qs(self.path.split("?",1)[1]) if "?" in self.path else {}
         sess=self.session()
         if path=="/login" or (path=="/" and not sess):
             csrf=secrets.token_urlsafe(24)
@@ -96,7 +97,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             except Exception as e: rows.append((r,"خطا: "+str(e),bool(r["proxied"])))
         items="".join(f'<div class="row"><div><b>{esc(r["name"])}</b><br><small>IP فعلی: {esc(ip)}</small></div><span class="tag {" " if proxy else "off"}">{"Proxy روشن" if proxy else "DNS Only"}</span></div>' for r,ip,proxy in rows)
         body=f'''<div class="card"><h2>IP مقصد</h2><form method="post" action="/update"><input type="hidden" name="csrf" value="{s["csrf"]}"><label><input style="width:auto" type="radio" name="mode" value="server" checked> استفاده از IP عمومی همین سرور</label><br><label><input style="width:auto" type="radio" name="mode" value="manual"> وارد کردن IP به‌صورت دستی</label><input name="manual_ip" placeholder="مثلاً 203.0.113.10" inputmode="decimal"><div class="muted">در حالت خودکار، IP عمومی خروجی سرور شناسایی می‌شود.</div><p><button>بررسی و به‌روزرسانی هر سه دامنه</button></p></form></div><div class="card"><h2>رکوردهای تعریف‌شده</h2>{items}</div><div class="card"><form method="post" action="/logout"><input type="hidden" name="csrf" value="{s["csrf"]}"><button class="secondary">خروج</button></form></div>'''
-        self.send(200,page("مدیریت DNS",body))
+        self.send(200,page("مدیریت DNS",body,query.get("result",[""])[0]))
     def do_POST(self):
         path=self.path.split("?",1)[0]
         try: f=self.form()
