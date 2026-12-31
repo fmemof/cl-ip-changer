@@ -1,0 +1,99 @@
+#!/usr/bin/env python3
+"""Interactive terminal Cloudflare DNS updater; Python standard library only."""
+import json, ipaddress, urllib.request, urllib.error, urllib.parse, sys
+
+DATA = "/etc/cf-dns-manager"
+API = "https://api.cloudflare.com/client/v4"
+
+def request(method, path, token, payload=None):
+    body = None if payload is None else json.dumps(payload).encode()
+    req = urllib.request.Request(API + path, data=body, method=method, headers={
+        "Authorization": "Bearer " + token,
+        "Content-Type": "application/json",
+    })
+    try:
+        with urllib.request.urlopen(req, timeout=20) as response:
+            result = json.load(response)
+    except urllib.error.HTTPError as exc:
+        try:
+            detail = json.loads(exc.read().decode())
+            message = "; ".join(x.get("message", "") for x in detail.get("errors", []))
+        except Exception:
+            message = str(exc)
+        raise RuntimeError(message or ("HTTP " + str(exc.code)))
+    if not result.get("success"):
+        raise RuntimeError("; ".join(x.get("message", "Cloudflare API error") for x in result.get("errors", [])))
+    return result.get("result")
+
+def public_ip():
+    errors = []
+    for url in ("https://api.ipify.org", "https://icanhazip.com"):
+        try:
+            with urllib.request.urlopen(url, timeout=8) as response:
+                return str(ipaddress.ip_address(response.read().decode().strip()))
+        except Exception as exc:
+            errors.append(str(exc))
+    raise RuntimeError("تشخیص IP عمومی سرور ناموفق بود: " + " / ".join(errors))
+
+def main():
+    try:
+        with open(DATA + "/token", encoding="utf-8") as f:
+            token = f.read().strip()
+        with open(DATA + "/config.json", encoding="utf-8") as f:
+            config = json.load(f)
+        records = config["records"]
+        if len(records) != 3:
+            raise RuntimeError("تنظیمات باید دقیقاً شامل سه رکورد باشد.")
+        target_ip = public_ip()
+        print("\nCloudflare DNS - به‌روزرسانی رکوردها")
+        print("=" * 54)
+        print("IP عمومی این سرور:", target_ip)
+        print("\nرکوردهایی که قرار است به این IP تغییر کنند:")
+        current_records = []
+        for record in records:
+            current = request("GET", "/zones/{}/dns_records/{}".format(
+                record["zone_id"], record["record_id"]), token)
+            current_records.append((record, current))
+            proxy = "Proxy روشن" if record.get("proxied") else "DNS Only"
+            print("  {:30} {:16} -> {}  [{}]".format(
+                record["name"], current.get("content", "?"), target_ip, proxy))
+        print("\nدر صورت تأیید، هر سه رکورد به IP بالا تغییر می‌کنند.")
+        answer = input("ادامه بدهم؟ [y/N]: ").strip().lower()
+        if answer not in ("y", "yes", "بله"):
+            print("لغو شد؛ هیچ تغییری در DNS انجام نشد.")
+            return 0
+        print("\nنتیجه:")
+        failed = 0
+        for record, current in current_records:
+            payload = {
+                "type": current["type"],
+                "name": current["name"],
+                "content": target_ip,
+                "ttl": current.get("ttl", 1),
+                "proxied": bool(record.get("proxied")),
+            }
+            if "comment" in current:
+                payload["comment"] = current["comment"]
+            if "tags" in current:
+                payload["tags"] = current["tags"]
+            try:
+                request("PUT", "/zones/{}/dns_records/{}".format(
+                    record["zone_id"], record["record_id"]), token, payload)
+                print("  [موفق]  {} -> {}".format(record["name"], target_ip))
+            except Exception as exc:
+                failed += 1
+                print("  [خطا]   {}: {}".format(record["name"], exc))
+        if failed:
+            print("\nتعداد رکوردهای ناموفق:", failed)
+            return 1
+        print("\nهر سه رکورد با موفقیت به‌روزرسانی شدند.")
+        return 0
+    except KeyboardInterrupt:
+        print("\nلغو شد.")
+        return 130
+    except Exception as exc:
+        print("\nخطا:", exc)
+        return 1
+
+if __name__ == "__main__":
+    sys.exit(main())
