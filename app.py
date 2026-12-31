@@ -131,9 +131,13 @@ def update():
         results=[]
         for r in CFG["records"]:
             try:
-                # PATCH changes only content and proxied, preserving the other record settings.
-                result=api("PATCH",f'/zones/{r["zone_id"]}/dns_records/{r["record_id"]}',
-                           {"content":ip,"proxied":bool(r["proxied"])})
+                # Cloudflare updates DNS records with PUT; preserve existing record metadata.
+                current=api("GET",f'/zones/{r["zone_id"]}/dns_records/{r["record_id"]}')
+                payload={"type":current["type"],"name":current["name"],"content":ip,
+                         "ttl":current.get("ttl",1),"proxied":bool(r["proxied"])}
+                if "comment" in current: payload["comment"]=current["comment"]
+                if "tags" in current: payload["tags"]=current["tags"]
+                result=api("PUT",f'/zones/{r["zone_id"]}/dns_records/{r["record_id"]}',payload)
                 results.append(r["name"]+": موفق ("+result.get("content",ip)+")")
             except Exception as e: results.append(r["name"]+": ناموفق ("+str(e)+")")
         flash("IP مقصد: "+ip+" | "+" | ".join(results),"ok" if all("موفق" in x for x in results) else "error")
