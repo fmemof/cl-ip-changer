@@ -1,45 +1,38 @@
-# Cloudflare DNS Manager (standard-library install)
+# Cloudflare DNS Updater (terminal edition)
 
-A small HTTPS web panel for updating the A-record IP of:
-- `w.alborzmalas.com` (Proxy ON)
-- `mehrdad.iranmalas.com` (DNS Only)
-- `mehrdad.alborzmalas.com` (DNS Only)
+A command-line tool that detects the server's public IP, displays the three configured DNS A records, and asks for confirmation before changing them.
 
-All three records are updated to one IP. Proxy state is explicitly set to the configured value.
+Records:
+- `w.alborzmalas.com` — Proxy ON
+- `mehrdad.iranmalas.com` — DNS Only
+- `mehrdad.alborzmalas.com` — DNS Only
 
-## Install
+All three records are set to the same detected public IP. No change is made unless the operator confirms.
 
-On Ubuntu with Python 3, curl, OpenSSL and systemd:
+## Install / update
+
+On Ubuntu with Python 3, curl, and systemd:
 
 ```bash
 curl -fL "https://raw.githubusercontent.com/fmemof/cl-ip-changer/main/install.sh?nocache=$(date +%s)" -o /root/cf-dns-manager-install.sh
 bash -n /root/cf-dns-manager-install.sh && bash /root/cf-dns-manager-install.sh
 ```
 
-No Docker, pip, venv, Flask, Gunicorn, or third-party Python packages are needed. The web server and Cloudflare API client use only Python's standard library. The service runs as a dedicated unprivileged system user under systemd.
+The installer reuses the saved Cloudflare API token, verifies access to both zones and all three records, installs the command `cf-dns-manager`, and disables/removes the old web-panel service if present. It preserves the token and DNS configuration.
 
-The Cloudflare token, password hash, configuration and self-signed TLS certificate are stored in `/etc/cf-dns-manager`. Existing token and password are reused on subsequent runs.
+Run it whenever needed:
+
+```bash
+cf-dns-manager
+```
+
+The tool prints the server's public IP and each record's current and proposed IP, then asks `ادامه بدهم؟ [y/N]`. Any answer other than yes cancels without changing DNS.
+
+No Docker, pip, venv, Flask, Gunicorn, web server, open inbound port, or third-party Python packages are needed. Only Python's standard library is used.
 
 Required Cloudflare token permissions:
 - Zone:Read
 - DNS:Edit
-- Limit the token to the `alborzmalas.com` and `iranmalas.com` zones.
+- Limit the token to `alborzmalas.com` and `iranmalas.com`
 
-The browser will warn about the self-signed certificate. Prefer an SSH tunnel for private access:
-
-```bash
-ssh -L 18765:127.0.0.1:18765 USER@SERVER_IP
-```
-
-Then open `https://127.0.0.1:18765/` (use the actual port printed by the installer if it differs).
-
-## Operations
-
-```bash
-systemctl status cf-dns-manager
-journalctl -u cf-dns-manager -f
-systemctl restart cf-dns-manager
-systemctl stop cf-dns-manager
-```
-
-Application files are in `/opt/cf-dns-manager`; secrets and configuration are in `/etc/cf-dns-manager`.
+Token and configuration are stored in `/etc/cf-dns-manager`. The token is not printed.
