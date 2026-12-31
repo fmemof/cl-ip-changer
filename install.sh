@@ -15,11 +15,25 @@ fi
 echo "=== Cloudflare DNS Manager (Docker) ==="
 echo "Use a NEW Cloudflare API token. Do not paste the token into chat."
 echo "Required: Zone:Read + DNS:Edit, limited to alborzmalas.com and iranmalas.com."
-read -r -s -p "Cloudflare API token (hidden): " CF_TOKEN; echo
+# The installer is commonly piped into bash, so read secrets directly from
+# the controlling terminal rather than stdin (which contains the script).
+if [[ ! -r /dev/tty ]]; then
+  echo "An interactive terminal is required to enter the Cloudflare token and panel password."
+  exit 1
+fi
+exec 3</dev/tty
+CF_TOKEN=""
+PANEL_PASSWORD=""
+PANEL_PASSWORD2=""
+read -r -s -p "Cloudflare API token (hidden): " CF_TOKEN <&3
+printf '\\n'
 [[ -n "$CF_TOKEN" ]] || { echo "Token is required."; exit 1; }
-read -r -s -p "Panel password (minimum 12 characters): " PANEL_PASSWORD; echo
-read -r -s -p "Repeat panel password: " PANEL_PASSWORD2; echo
+read -r -s -p "Panel password (minimum 12 characters): " PANEL_PASSWORD <&3
+printf '\\n'
+read -r -s -p "Repeat panel password: " PANEL_PASSWORD2 <&3
+printf '\\n'
 [[ "$PANEL_PASSWORD" == "$PANEL_PASSWORD2" && ${#PANEL_PASSWORD} -ge 12 ]] || { echo "Passwords must match and be at least 12 characters."; exit 1; }
+exec 3<&-
 
 for bin in python3 openssl; do
   if ! command -v "$bin" >/dev/null 2>&1; then
